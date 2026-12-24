@@ -15,7 +15,7 @@ header h1{font-size:19px}
 .user{font-size:13px}
 .user b{background:rgba(255,255,255,.2);padding:4px 10px;border-radius:20px}
 nav{display:flex;background:#fff;border-bottom:1px solid #ddd;overflow-x:auto}
-nav button{flex:1;padding:12px 6px;border:none;background:0;cursor:pointer;font-size:13px;color:#555;border-bottom:3px solid transparent;min-width:85px}
+nav button{flex:1;padding:12px 6px;border:none;background:0;cursor:pointer;font-size:13px;color:#555;border-bottom:3px solid transparent;min-width:80px}
 nav button.active{color:#1e88e5;border-bottom-color:#1e88e5;font-weight:600}
 main{padding:14px;max-width:1250px;margin:0 auto}
 .card{background:#fff;border-radius:10px;padding:16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
@@ -63,7 +63,7 @@ th{background:#f5f7fa;color:#555}
 .tr{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed #ffcc80;font-size:14px}
 .tr.tt{font-weight:700;border-bottom:0;color:#e65100;font-size:15px}
 .note{background:#e3f2fd;border-left:4px solid #1e88e5;padding:10px;border-radius:6px;font-size:13px;margin-bottom:12px}
-@media(max-width:600px){table{font-size:11px}th,td{padding:5px 3px}nav button{min-width:72px;font-size:11px}}
+@media(max-width:600px){table{font-size:11px}th,td{padding:5px 3px}nav button{min-width:70px;font-size:11px}}
 </style>
 </head>
 <body>
@@ -149,14 +149,9 @@ th{background:#f5f7fa;color:#555}
 <p class="st">Đổi mật khẩu Admin</p>
 <div class="row"><input id="newAdminPass" type="password" placeholder="Mật khẩu admin mới"><button class="btn" onclick="setAdminPass()">💾 Lưu</button></div>
 <div class="note">🔑 Mặc định admin: <b>admin</b> / <b>123456</b>. Khách: SĐT + mật khẩu (mặc định = SĐT).</div></div>
-<div class="card"><h2>☁️ Firebase Realtime Sync</h2>
-<div class="row"><input id="fbApiKey" placeholder="apiKey"><input id="fbAuthDomain" placeholder="authDomain"></div>
-<div class="row"><input id="fbDbUrl" placeholder="databaseURL"><input id="fbProjectId" placeholder="projectId"></div>
-<button class="btn btn-i" onclick="saveFirebase()">💾 Lưu Firebase</button>
-<button class="btn btn-s" onclick="initFirebase()">🔌 Kết nối</button>
-<button class="btn btn-d" onclick="disconnectFirebase()">⛔ Ngắt</button>
-<div id="fbStatus" class="note" style="margin-top:10px">⚪ Chưa kết nối</div>
-<div class="note">📌 Lấy config: Firebase Console → Project Settings → Web App → Copy firebaseConfig. Dán 4 trường trên.</div></div>
+<div class="card"><h2>☁️ Firebase Sync</h2>
+<div id="fbStatus" class="note">⚪ Đang kết nối Firebase...</div>
+<div class="note">🟢 Dữ liệu tự động đồng bộ realtime giữa máy tính & điện thoại qua Firebase.</div></div>
 <div class="card"><h2>Giá chung</h2><div class="cfg">
 <div><label>Điện</label><input id="cfgElectric" type="number"></div><div><label>Nước</label><input id="cfgWater" type="number"></div><div><label>Internet</label><input id="cfgInternet" type="number"></div><div><label>Rác</label><input id="cfgTrash" type="number"></div><div><label>Giữ xe</label><input id="cfgParking" type="number"></div><div><label>Khác</label><input id="cfgOther" type="number"></div></div>
 <br><button class="btn btn-s" onclick="saveConfig()">💾 Lưu</button></div>
@@ -167,6 +162,19 @@ th{background:#f5f7fa;color:#555}
 <div class="mb" id="modal"><div class="mo"><button class="mc" onclick="closeModal()">×</button><h2 id="mTitle2"></h2><div id="mBody"></div></div></div>
 
 <script>
+/* ===== FIREBASE CONFIG ===== */
+var firebaseConfig = {
+  apiKey: "AIzaSyBdqQLjGJRDOV4mThhrFZ8hLCedgvWouFo",
+  authDomain: "nhatrosync.firebaseapp.com",
+  databaseURL: "https://nhatrosync-default-rtdb.firebaseio.com",
+  projectId: "nhatrosync",
+  storageBucket: "nhatrosync.firebasestorage.app",
+  messagingSenderId: "367737690002",
+  appId: "1:367737690002:web:5322fd3c0e0e7637d7534b"
+};
+firebase.initializeApp(firebaseConfig);
+var fbRef = firebase.database().ref('nha_tro_data');
+
 /* ===== DATA ===== */
 function loadData(){
   var s={};
@@ -182,17 +190,46 @@ function loadData(){
     bills:(s.bills||[]).map(function(b){b.transferBatch=b.transferBatch||0;b.transferDate=b.transferDate||'';b.type=b.type||'rent';return b;}),
     expenses:(s.expenses||[]).map(function(e){e.transferDate=e.transferDate||'';e.transferBatch=e.transferBatch||0;return e;}),
     config:Object.assign({electric:3500,water:25000,internet:100000,trash:30000,parking:100000,other:0},s.config||{}),
-    settings:Object.assign({adminPass:'123456',firebase:null},s.settings||{})
+    settings:Object.assign({adminPass:'123456'},s.settings||{})
   };
 }
 var data=loadData();
 var session={role:null,tenantId:null};
 var tFilter='active';
-var fbApp=null,fbDb=null,fbRef=null,fbListener=null;
+var isSyncing=false;
+
 function save(){
   localStorage.setItem('nhaTroData',JSON.stringify(data));
-  if(fbRef) fbRef.set(data);
+  if(!isSyncing){
+    isSyncing=true;
+    fbRef.set(data).then(function(){
+      isSyncing=false;
+      var st=g('fbStatus');if(st)st.innerHTML='🟢 Đã đồng bộ lúc '+new Date().toLocaleTimeString();
+    }).catch(function(e){
+      isSyncing=false;
+      var st=g('fbStatus');if(st)st.innerHTML='❌ Lỗi sync: '+e.message;
+    });
+  }
 }
+
+// Firebase realtime listener
+fbRef.on('value',function(snap){
+  if(snap.exists()){
+    var remote=snap.val();
+    if(remote && JSON.stringify(remote)!==JSON.stringify(data)){
+      isSyncing=true;
+      data=remote;
+      localStorage.setItem('nhaTroData',JSON.stringify(data));
+      renderAll();loadConfig();
+      isSyncing=false;
+      var st=g('fbStatus');if(st)st.innerHTML='🟢 Đã nhận dữ liệu mới lúc '+new Date().toLocaleTimeString();
+    }
+  }else{
+    // First time - push local data
+    fbRef.set(data);
+  }
+});
+
 function g(id){return document.getElementById(id);}
 function fmt(n){return new Intl.NumberFormat('vi-VN').format(n||0)+'đ';}
 function fd(d){return d?new Date(d).toLocaleDateString('vi-VN'):'-';}
@@ -210,7 +247,7 @@ function closeModal(){g('modal').classList.remove('show');}
 
 /* ===== AUTH ===== */
 function doLogin(){
-  var u=g('loginUser').value.trim();var p=g('loginPass').value;
+  var u=g('loginUser').value.trim(),p=g('loginPass').value;
   if(u==='admin'){if(p===data.settings.adminPass){session={role:'admin',tenantId:null};renderUser();alert('✅ Đăng nhập Admin');renderAll();}else alert('❌ Sai mật khẩu');return;}
   var t=data.tenants.find(function(x){return x.phone===u;});
   if(!t){alert('Không tìm thấy SĐT');return;}
@@ -224,14 +261,13 @@ function renderUser(){
   else if(session.role==='tenant'){var t=data.tenants.find(function(x){return x.id===session.tenantId;});b.innerHTML='👤 <b>'+(t?t.name:'')+'</b>';}
   else b.innerHTML='<b style="background:rgba(255,255,255,.2);padding:4px 10px;border-radius:20px">Chưa đăng nhập</b>';
   document.querySelectorAll('.tb').forEach(function(btn){
-    var t=btn.dataset.t;var needAdmin=(t!=='myacc'&&t!=='settings');
-    btn.style.display=needAdmin?(session.role==='admin'?'':'none'):'';
+    var t=btn.dataset.t;var need=(t!=='myacc'&&t!=='settings');
+    btn.style.display=need?(session.role==='admin'?'':'none'):'';
   });
   if(session.role!=='admin'){
     document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('active');});
     document.querySelectorAll('.tb').forEach(function(x){x.classList.remove('active');});
-    var first=document.querySelector('.tb[data-t="myacc"]');
-    if(first){first.classList.add('active');g('myacc').classList.add('active');}
+    var f=document.querySelector('.tb[data-t="myacc"]');if(f){f.classList.add('active');g('myacc').classList.add('active');}
   }
 }
 
@@ -249,45 +285,6 @@ document.querySelectorAll('.sf').forEach(function(b){
     b.classList.add('active');tFilter=b.dataset.f;renderTenants();
   };
 });
-
-/* ===== FIREBASE ===== */
-function saveFirebase(){
-  data.settings.firebase={
-    apiKey:g('fbApiKey').value.trim(),
-    authDomain:g('fbAuthDomain').value.trim(),
-    databaseURL:g('fbDbUrl').value.trim(),
-    projectId:g('fbProjectId').value.trim()
-  };
-  save();alert('✅ Đã lưu config Firebase. Bấm "Kết nối" để bật sync.');
-}
-function initFirebase(){
-  if(!data.settings.firebase||!data.settings.firebase.databaseURL)return alert('Lưu config trước!');
-  try{
-    if(fbApp) firebase.app().delete();
-    var cfg=data.settings.firebase;
-    fbApp=firebase.initializeApp(cfg);
-    fbDb=firebase.database();
-    fbRef=fbDb.ref('nha_tro_data');
-    fbListener=fbRef.on('value',function(snap){
-      if(snap.exists()){
-        var remote=snap.val();
-        if(JSON.stringify(remote)!==JSON.stringify(data)){
-          data=remote;
-          localStorage.setItem('nhaTroData',JSON.stringify(data));
-          renderAll();loadConfig();
-          g('fbStatus').innerHTML='🟢 Đang sync realtime (cập nhật lúc '+new Date().toLocaleTimeString()+')';
-        }
-      }
-    });
-    g('fbStatus').innerHTML='🟢 Đã kết nối Firebase: '+cfg.databaseURL;
-    alert('✅ Đã kết nối Firebase! Dữ liệu sẽ tự động đồng bộ.');
-  }catch(e){alert('❌ Lỗi: '+e.message);}
-}
-function disconnectFirebase(){
-  if(fbRef&&fbListener) fbRef.off('value',fbListener);
-  fbApp=null;fbDb=null;fbRef=null;fbListener=null;
-  g('fbStatus').innerHTML='⚪ Đã ngắt kết nối';
-}
 
 /* ===== CỤM ===== */
 function saveCluster(){
@@ -332,7 +329,7 @@ function renderClusters(){
       var oc=rs.filter(function(r){return data.tenants.some(function(t){return t.roomId===r.id&&t.status==='active';});}).length;
       var s=c.serviceConfig||{};
       var ct=Object.keys(s).length?'⚙️ '+Object.entries(s).map(function(k){return k[0]+'='+fmt(k[1]);}).join(', '):'⚙️ Giá chung';
-      return '<div class="cc"><h3>'+c.name+' <span class="badge b-c">'+ctn(c.type)+'</span></h3><div class="i">'+(c.address?'📍 '+c.address+'<br>':'')+(c.note?'📝 '+c.note+'<br>':'')+'🏠 '+oc+'/'+rs.length+'<br>'+ct+'</div><br><button class="btn btn-i sm" onclick="editCluster('+c.id+')">✏️ Sửa</button><button class="btn btn-d sm" onclick="deleteCluster('+c.id+')">🗑️ Xóa</button></div>';
+      return '<div class="cc"><h3>'+c.name+' <span class="badge b-c">'+ctn(c.type)+'</span></h3><div class="i">'+(c.address?'📍 '+c.address+'<br>':'')+(c.note?'📝 '+c.note+'<br>':'')+'🏠 '+oc+'/'+rs.length+'<br>'+ct+'</div><br><button class="btn btn-i sm" onclick="editCluster('+c.id+')">✏️</button><button class="btn btn-d sm" onclick="deleteCluster('+c.id+')">🗑️</button></div>';
     }).join('');
   }
   var op=data.clusters.map(function(c){return '<option value="'+c.id+'">'+c.name+'</option>';}).join('');
@@ -340,7 +337,7 @@ function renderClusters(){
   g('eCluster').innerHTML='<option value="">-- Chung --</option>'+op;
 }
 
-/* ===== PHÒNG (thêm: đổi tên, chuyển cụm) ===== */
+/* ===== PHÒNG ===== */
 function saveRoom(){
   var id=g('rEdit').value,cid=+g('rCluster').value,nm=g('rName').value.trim(),pr=+g('rPrice').value;
   if(!cid)return alert('Chọn cụm!');if(!nm)return alert('Nhập tên!');if(!pr)return alert('Nhập giá!');
@@ -380,7 +377,7 @@ function renderRooms(){
   ['tRoom','mRoom','bRoom'].forEach(function(i){g(i).innerHTML='<option value="">-- Phòng --</option>'+op;});
 }
 
-/* ===== KHÁCH (thêm: chuyển phòng) ===== */
+/* ===== KHÁCH ===== */
 function cstat(end){
   if(!end)return{t:'?',c:'b-e'};
   var d=Math.ceil((new Date(end)-new Date())/864e5);
@@ -426,7 +423,6 @@ function delTenant(id){
   data.bills=data.bills.filter(function(b){return b.tenantId!==id;});
   save();renderAll();
 }
-/* ===== CHUYỂN PHÒNG ===== */
 function moveTenant(id){
   var t=data.tenants.find(function(x){return x.id===id;});if(!t)return;
   if(t.status!=='active')return alert('Khách chưa đang thuê!');
@@ -446,9 +442,7 @@ function applyMoveTenant(id){
   var note=g('mvNote').value.trim();
   if(!newRoomId)return alert('Chọn phòng!');
   if(data.tenants.some(function(x){return x.roomId===newRoomId&&x.status==='active';}))return alert('Phòng đích đã có khách!');
-  // Đánh dấu khách cũ "đã trả" phòng cũ
   t.status='left';t.leaveDate=mvDate;
-  // Tạo khách mới ở phòng mới (giữ thông tin)
   var newTenant={
     id:Date.now(),name:t.name,phone:t.phone,roomId:newRoomId,
     startDate:mvDate,contractEnd:t.contractEnd,deposit:t.deposit,
@@ -458,7 +452,7 @@ function applyMoveTenant(id){
   };
   data.tenants.push(newTenant);
   save();closeModal();
-  alert('✅ Đã chuyển '+t.name+' sang phòng mới!\nLịch sử hóa đơn phòng cũ vẫn giữ nguyên.');
+  alert('✅ Đã chuyển '+t.name+' sang phòng mới!');
   renderAll();
 }
 function viewTenant(id){
@@ -549,7 +543,7 @@ function generateBill(){
   var rm=data.rooms.find(function(r){return r.id===rid;});
   var cf=gcfg(rm.clusterId);
   var mt=data.meters.find(function(m){return m.roomId===rid&&m.month===mo;});
-  if(!mt)return alert('Chưa ghi chỉ số!');
+  if(!mt)return alert('Chưa ghi chỉ số tháng này!');
   var pv=data.meters.filter(function(m){return m.roomId===rid&&m.month<mo;}).sort(function(a,b){return b.month.localeCompare(a.month);})[0];
   var eO=pv?pv.electric:mt.electric,wO=pv?pv.water:mt.water;
   var eU=mt.electric-eO,wU=mt.water-wO;
@@ -772,12 +766,6 @@ function exportExcel(mode){
 /* ===== CÀI ĐẶT ===== */
 function loadConfig(){
   ['electric','water','internet','trash','parking','other'].forEach(function(k){var el=g('cfg'+k.charAt(0).toUpperCase()+k.slice(1));if(el)el.value=data.config[k]||0;});
-  if(data.settings.firebase){
-    g('fbApiKey').value=data.settings.firebase.apiKey||'';
-    g('fbAuthDomain').value=data.settings.firebase.authDomain||'';
-    g('fbDbUrl').value=data.settings.firebase.databaseURL||'';
-    g('fbProjectId').value=data.settings.firebase.projectId||'';
-  }
 }
 function saveConfig(){
   ['electric','water','internet','trash','parking','other'].forEach(function(k){var el=g('cfg'+k.charAt(0).toUpperCase()+k.slice(1));if(el)data.config[k]=+el.value||0;});
@@ -785,7 +773,7 @@ function saveConfig(){
 }
 function exportData(){var bl=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});var u=URL.createObjectURL(bl);var a=document.createElement('a');a.href=u;a.download='backup-'+cm()+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u);},2000);}
 function importData(e){var f=e.target.files[0];if(!f)return;var rd=new FileReader();rd.onload=function(ev){try{var im=JSON.parse(ev.target.result);data=loadData();Object.assign(data,im);save();renderAll();loadConfig();alert('✅ Nhập thành công!');}catch(x){alert('❌ File lỗi!');}};rd.readAsText(f);}
-function resetAll(){if(!confirm('XÓA TOÀN BỘ?'))return;if(!confirm('Chắc chắn?'))return;localStorage.removeItem('nhaTroData');location.reload();}
+function resetAll(){if(!confirm('XÓA TOÀN BỘ?'))return;if(!confirm('Chắc chắn?'))return;localStorage.removeItem('nhaTroData');fbRef.set({});location.reload();}
 
 /* ===== KHỞI ĐỘNG ===== */
 function renderAll(){renderClusters();renderRooms();renderTenants();renderMeters();renderBills();renderExpenses();renderReport();renderMyAccount();}
