@@ -417,5 +417,135 @@ function resetAll(){if(!confirm('⚠️ XÓA TOÀN BỘ?'))return;if(!confirm('C
 function renderAll(){try{renderClusters();}catch(e){}try{renderRooms();}catch(e){}try{renderTenants();}catch(e){}try{renderMeters();}catch(e){}try{renderBills();}catch(e){}try{renderExpenses();}catch(e){}try{renderReport();}catch(e){}}
 loadConfig();renderAll();
 </script>
+<script>
+/* Bổ sung: ghi chú khách, mã KH điện/nước, mục khác, sửa giá + ghi chú hóa đơn.
+   */
+(function(){
+var clean=function(s){return String(s||'').replace(/[<>]/g,'').trim();};
+var att=function(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');};
+var find=function(a,id){return data[a].find(function(x){return x.id===id;});};
+var rented=function(rid){var r=find('rooms',rid),c=r&&find('clusters',r.clusterId);return!!c&&c.type!=='day_tro';};
+var sum=function(a){return(a||[]).reduce(function(s,x){return s+x.qty*x.price;},0);};
+var otherName=function(){return data.config.otherName||'Khác';};
+function wrap(n,f){var o=window[n];window[n]=function(){return f.apply(this,[o].concat([].slice.call(arguments)));};}
+
+/* Giữ các trường mới khi tải/đồng bộ */
+wrap('sanitize',function(o,raw){var s=o(raw);[['rooms',['eCode','wCode']],['meters',['extras']],['bills',['extras','note','eCode','wCode']]].forEach(function(p){var src=raw&&Array.isArray(raw[p[0]])?raw[p[0]]:[];s[p[0]].forEach(function(x,i){p[1].forEach(function(k){if(src[i]&&src[i][k])x[k]=src[i][k];});});});return s;});
+
+/* Danh sách mục khác */
+function addLine(box,x){x=x||{};var d=document.createElement('div');d.className='row xl';d.innerHTML='<input class="xn" placeholder="Tên mục (đổi được)" value="'+att(x.name)+'"><input class="xq" type="number" placeholder="Số lượng" value="'+att(x.qty==null?1:x.qty)+'"><input class="xp" type="number" placeholder="Đơn giá" value="'+att(x.price)+'"><button type="button" class="btn btn-d">Xóa</button>';d.lastChild.onclick=function(){d.remove();};$(box).appendChild(d);}
+function readLines(box){return[].map.call($(box).querySelectorAll('.xl'),function(d){return{name:clean(d.querySelector('.xn').value)||'Mục khác',qty:+d.querySelector('.xq').value||0,price:+d.querySelector('.xp').value||0};});}
+function fill(box,a){$(box).innerHTML='';(a||[]).forEach(function(x){addLine(box,x);});}
+window.xAdd=function(box){addLine(box);};
+var more=function(box){return'<div id="'+box+'"></div><button type="button" class="btn btn-i sm" onclick="xAdd(\''+box+'\')">+ Thêm mục khác</button>';};
+var codes=function(p){return'<div class="row" id="'+p+'Codes" style="display:none"><input id="'+p+'ECode" placeholder="Mã khách hàng điện"><input id="'+p+'WCode" placeholder="Mã khách hàng nước"></div>';};
+
+/* Thêm ô nhập */
+$('tComm').parentNode.insertAdjacentHTML('afterend','<div class="row"><input id="tNote" placeholder="Ghi chú về khách"></div>');
+$('rCluster').parentNode.insertAdjacentHTML('afterend',codes('r'));
+$('mRoom').parentNode.insertAdjacentHTML('afterend',codes('m')+more('mX'));
+$('cfgOther').closest('.cfg').insertAdjacentHTML('beforeend','<div><label>Tên mục "Khác"</label><input id="cfgOtherName"></div>');
+function rCodes(){var c=find('clusters',+$('rCluster').value);$('rCodes').style.display=c&&c.type!=='day_tro'?'':'none';}
+function mCodes(){var rid=+$('mRoom').value,r=find('rooms',rid);$('mCodes').style.display=rented(rid)?'':'none';$('mECode').value=(r&&r.eCode)||'';$('mWCode').value=(r&&r.wCode)||'';}
+$('rCluster').addEventListener('change',rCodes);$('mRoom').addEventListener('change',mCodes);
+
+/* Khách */
+wrap('saveTenant',function(o){var id=+$('tEdit').value,n=clean($('tNote').value),len=data.tenants.length;o();var t=id?(!$('tEdit').value&&find('tenants',id)):(data.tenants.length>len&&data.tenants[data.tenants.length-1]);if(t){t.note=n;save();renderAll();}});
+wrap('editTenant',function(o,id){o(id);var t=find('tenants',id);$('tNote').value=(t&&t.note)||'';});
+wrap('cancelTenant',function(o){o();$('tNote').value='';});
+wrap('renderTenants',function(o){o();$('tTable').querySelectorAll('tr[data-id]').forEach(function(tr){var t=find('tenants',+tr.dataset.id);if(t&&t.note)tr.cells[1].insertAdjacentHTML('beforeend','<br><small>📝 '+att(t.note)+'</small>');});});
+
+/* Phòng */
+wrap('saveRoom',function(o){var id=+$('rEdit').value,cid=+$('rCluster').value,nm=$('rName').value.trim(),e=clean($('rECode').value),w=clean($('rWCode').value),ok=cid&&nm&&+$('rPrice').value;o();if(!ok)return;var r=id?find('rooms',id):data.rooms[data.rooms.length-1];if(r){r.eCode=e;r.wCode=w;save();}});
+wrap('editRoom',function(o,id){o(id);var r=find('rooms',id)||{};$('rECode').value=r.eCode||'';$('rWCode').value=r.wCode||'';rCodes();});
+wrap('cancelRoom',function(o){o();$('rECode').value=$('rWCode').value='';});
+wrap('renderRooms',function(o){var ids=['tRoom','mRoom','bRoom'],v=ids.map(function(i){return $(i).value;});o();ids.forEach(function(i,n){$(i).value=v[n];});});
+
+/* Điện nước */
+wrap('saveMeter',function(o){var mo=$('mMonth').value,rid=+$('mRoom').value,x=readLines('mX'),e=clean($('mECode').value),w=clean($('mWCode').value);o();if(!mo||!rid)return;var m=data.meters.find(function(a){return a.roomId===rid&&a.month===mo;}),r=find('rooms',rid);if(m)m.extras=x;if(r&&rented(rid)){r.eCode=e;r.wCode=w;}save();renderAll();});
+wrap('editMeter',function(o,id){o(id);var m=find('meters',id);fill('mX',m&&m.extras);mCodes();});
+wrap('cancelMeter',function(o){o();fill('mX');});
+var byMonth=function(a){return data[a].slice().sort(function(x,y){return y.month.localeCompare(x.month);});};
+wrap('renderMeters',function(o){o();byMonth('meters').forEach(function(m,i){var tr=$('mTable').rows[i],r=find('rooms',m.roomId)||{};if(rented(m.roomId))tr.cells[2].insertAdjacentHTML('beforeend','<br><small>Mã điện: '+att(r.eCode||'-')+'<br>Mã nước: '+att(r.wCode||'-')+'</small>');(m.extras||[]).forEach(function(x){tr.cells[2].insertAdjacentHTML('beforeend','<br><small>'+att(x.name)+': '+x.qty+' × '+fmt(x.price)+'</small>');});});});
+
+/* Hóa đơn */
+wrap('generateBill',function(o){var mo=$('bMonth').value,rid=+$('bRoom').value;var is=function(b){return b.roomId===rid&&b.month===mo&&b.type==='rent';};var old=data.bills.find(is),c=window.confirm;window.confirm=function(m){return String(m).indexOf('In ngay')>=0?false:c(m);};try{o();}finally{window.confirm=c;}var b=data.bills.find(is);if(!b||b===old)return;var m=data.meters.find(function(a){return a.roomId===rid&&a.month===mo;}),x=((m&&m.extras)||[]).slice();((old&&old.extras)||[]).forEach(function(e){if(!x.some(function(y){return y.name===e.name;}))x.push(e);});b.extras=x;b.total+=sum(x);b.note=(old&&old.note)||'';if(rented(rid)){var r=find('rooms',rid);b.eCode=r.eCode||'';b.wCode=r.wCode||'';}save();renderAll();if(c('Đã tạo hóa đơn '+fmt(b.total)+'\nIn ngay?'))printBill(b.id);});
+var keys=['internet','trash','parking','other'];
+function svc(b){var c=b.configSnapshot||{},v=keys.map(function(k){return+c[k]||0;});return v.reduce(function(a,n){return a+n;},0)===b.serviceFee?v:[0,0,0,b.serviceFee];}
+var label=function(){return['Internet','Rác','Giữ xe',otherName()];};
+var inp=function(id,l,v,t){return'<label>'+att(l)+'<input id="'+id+'" type="'+(t||'number')+'" value="'+att(v)+'"></label>';};
+window.editBill=function(id){var b=find('bills',id);if(!b)return;var rm=find('rooms',b.roomId)||{},cf=b.configSnapshot||gcfg(rm.clusterId),s=svc(b),rent=b.type==='rent';
+var h='<div class="row">'+inp('ebMonth','Tháng',b.month,'month');
+if(rent){h+=inp('ebRoomFee','Tiền phòng',b.roomFee)+inp('ebEOld','Điện cũ',b.electricOld)+inp('ebENew','Điện mới',b.electricNew)+inp('ebEUsed','Số điện',b.electricUsed)+inp('ebEPrice','Giá điện',cf.electric||0)+inp('ebWOld','Nước cũ',b.waterOld)+inp('ebWNew','Nước mới',b.waterNew)+inp('ebWUsed','Số nước',b.waterUsed)+inp('ebWPrice','Giá nước',cf.water||0);label().forEach(function(l,i){h+=inp('ebS'+i,l,s[i]);});h+=inp('ebComm','Hoa hồng',b.commission);if(rented(b.roomId))h+=inp('ebECode','Mã KH điện',b.eCode||rm.eCode||'','text')+inp('ebWCode','Mã KH nước',b.wCode||rm.wCode||'','text');h+='</div>'+more('ebX')+'<div class="row">';}
+else h+=inp('ebTotal','Số tiền',b.total);
+h+=inp('ebNote','Ghi chú',b.note||'','text')+inp('ebCK','Ngày CK',b.transferDate,'date')+'<label>Đợt<select id="ebBatch">'+[0,1,2,3].map(function(n){return'<option value="'+n+'"'+(b.transferBatch===n?' selected':'')+'>'+(n||'--')+'</option>';}).join('')+'</select></label><label><input type="checkbox" id="ebPaid"'+(b.paid?' checked':'')+'> Đã TT</label></div><button class="btn btn-s" onclick="applyEditBill('+b.id+')">💾 Lưu</button>';
+$('modalTitle').textContent='✏️ Sửa hóa đơn';$('modalBody').innerHTML=h;if(rent){fill('ebX',b.extras);['E','W'].forEach(function(p){$('eb'+p+'Old').oninput=$('eb'+p+'New').oninput=function(){$('eb'+p+'Used').value=$('eb'+p+'New').value-$('eb'+p+'Old').value;};});}openModal();};
+window.applyEditBill=function(id){var b=find('bills',id);if(!b)return;var n=function(i){return+$(i).value||0;};b.month=$('ebMonth').value||b.month;
+if(b.type==='rent'){b.roomFee=n('ebRoomFee');b.electricOld=n('ebEOld');b.electricNew=n('ebENew');b.electricUsed=n('ebEUsed');b.waterOld=n('ebWOld');b.waterNew=n('ebWNew');b.waterUsed=n('ebWUsed');var c={electric:n('ebEPrice'),water:n('ebWPrice')};keys.forEach(function(k,i){c[k]=n('ebS'+i);});b.configSnapshot=c;b.electricFee=b.electricUsed*c.electric;b.waterFee=b.waterUsed*c.water;b.serviceFee=c.internet+c.trash+c.parking+c.other;b.commission=n('ebComm');b.extras=readLines('ebX');if($('ebECode')){b.eCode=clean($('ebECode').value);b.wCode=clean($('ebWCode').value);}b.total=b.roomFee+b.electricFee+b.waterFee+b.serviceFee+sum(b.extras);}else b.total=n('ebTotal');
+b.note=clean($('ebNote').value);b.transferBatch=n('ebBatch');b.transferDate=$('ebCK').value;b.paid=$('ebPaid').checked;save();closeModal();renderAll();};
+wrap('renderBills',function(o){o();byMonth('bills').forEach(function(b,i){var td=$('bTable').rows[i].cells[1];if(b.eCode||b.wCode)td.insertAdjacentHTML('beforeend','<br><small>Mã điện: '+att(b.eCode||'-')+'<br>Mã nước: '+att(b.wCode||'-')+'</small>');if(b.note)td.insertAdjacentHTML('beforeend','<br><small>📝 '+att(b.note)+'</small>');});});
+window.printBill=function(id){var b=find('bills',id);if(!b)return;var rm=find('rooms',b.roomId)||{},cl=find('clusters',rm.clusterId)||{},tn=find('tenants',b.tenantId)||{},cf=b.configSnapshot||gcfg(rm.clusterId);
+var tr=function(a,q,p,t){return'<tr><td>'+a+'</td><td>'+q+'</td><td>'+p+'</td><td>'+fmt(t)+'</td></tr>';};var rows;
+if(b.type==='rent'){rows=tr('Tiền phòng',1,fmt(b.roomFee),b.roomFee)+tr('Điện<br><small>'+b.electricOld+' → '+b.electricNew+(b.eCode?'<br>Mã KH: '+att(b.eCode):'')+'</small>',b.electricUsed,fmt(cf.electric),b.electricFee)+tr('Nước<br><small>'+b.waterOld+' → '+b.waterNew+(b.wCode?'<br>Mã KH: '+att(b.wCode):'')+'</small>',b.waterUsed,fmt(cf.water),b.waterFee);var s=svc(b);label().forEach(function(l,i){if(s[i])rows+=tr(att(l),1,fmt(s[i]),s[i]);});(b.extras||[]).forEach(function(x){rows+=tr(att(x.name),x.qty,fmt(x.price),x.qty*x.price);});}else rows=tr('Trả cọc','-','-',b.total);
+var html='<!DOCTYPE html><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HD '+b.month+'</title><style>body{font-family:Arial;padding:20px;max-width:700px;margin:auto}h1{color:#1565c0;text-align:center}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ddd;padding:8px}@media print{button{display:none}}</style><h1>HÓA ĐƠN</h1><p>Tháng <b>'+b.month+'</b> · '+(cl.name||'')+'<br>Khách: '+(tn.name||'-')+' '+(tn.phone||'')+'<br>Phòng: '+(rm.name||'-')+'</p><table><tr><th>Nội dung</th><th>SL</th><th>Đơn giá</th><th>Thành tiền</th></tr>'+rows+'<tr><th colspan="3">TỔNG CỘNG</th><th>'+fmt(b.total)+'</th></tr></table>'+(b.note?'<p><b>Ghi chú:</b> '+att(b.note)+'</p>':'')+'<p><button onclick="window.print()">🖨️ In</button></p>';
+var w=window.open('','_blank');if(w){w.document.write(html);w.document.close();}else alert('Hãy cho phép mở cửa sổ mới để in');};
+
+/* Cài đặt */
+wrap('loadConfig',function(o){o();$('cfgOtherName').value=data.config.otherName||'';});
+wrap('saveConfig',function(o){data.config.otherName=clean($('cfgOtherName').value);o();});
+
+try{data=sanitize(JSON.parse(localStorage.getItem('nhaTroData'))||{});}catch(e){}
+loadConfig();renderAll();
+})();
+</script>
+<script>
+/* Đăng nhập + đổi mật khẩu bằng Firebase Authentication.
+   Gắn sau bosung.js, trước thẻ đóng body. */
+(function(){
+var box=document.createElement('div');
+box.style.cssText='position:fixed;inset:0;z-index:2000;background:#f0f2f5;display:flex;align-items:center;justify-content:center;padding:16px';
+box.innerHTML='<form class="card" style="width:100%;max-width:340px"><h2>Đăng nhập</h2><div class="row"><input id="lgMail" type="email" placeholder="Email" autocomplete="username" required></div><div class="row"><input id="lgPass" type="password" placeholder="Mật khẩu" autocomplete="current-password" required></div><button class="btn" id="lgBtn" disabled>Đăng nhập</button><p id="lgMsg" class="hint" style="margin-top:8px">Đang tải...</p></form>';
+document.body.appendChild(box);
+var msg=function(t){$('lgMsg').textContent=t;};
+function listen(){
+  fbRef.off();
+  fbRef.on('value',function(snap){
+    if(!snap.exists()){fbRef.set(data);return;}
+    suppress=true;data=sanitize(snap.val());
+    localStorage.setItem('nhaTroData',JSON.stringify(data));renderAll();loadConfig();suppress=false;
+    setDot('🟢 Đã đồng bộ','rgba(76,175,80,.4)');
+  },function(e){setDot('🔴 '+e.code,'rgba(229,57,53,.5)');});
+}
+var s=document.createElement('script');
+s.src='https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js';
+s.onerror=function(){msg('Không tải được. Kiểm tra mạng rồi mở lại trang.');};
+s.onload=function(){
+  var auth=firebase.auth();
+  if(fbRef)fbRef.off();
+  auth.onAuthStateChanged(function(u){
+    box.style.display=u?'none':'flex';$('lgBtn').disabled=false;
+    if(u){$('lgPass').value='';msg('');if(fbRef)listen();}else{if(fbRef)fbRef.off();msg('');}
+  });
+  box.querySelector('form').onsubmit=function(ev){
+    ev.preventDefault();msg('Đang đăng nhập...');
+    auth.signInWithEmailAndPassword($('lgMail').value.trim(),$('lgPass').value)
+      .catch(function(){msg('Không đăng nhập được. Kiểm tra email, mật khẩu và mạng.');});
+  };
+  $('settings').insertAdjacentHTML('afterbegin','<div class="card"><h2>🔑 Tài khoản</h2><div class="row"><input id="pwOld" type="password" placeholder="Mật khẩu hiện tại"><input id="pwNew" type="password" placeholder="Mật khẩu mới (từ 6 ký tự)"><input id="pwNew2" type="password" placeholder="Nhập lại mật khẩu mới"></div><button class="btn btn-s" id="pwBtn">Đổi mật khẩu</button> <button class="btn btn-g" id="outBtn">Đăng xuất</button></div>');
+  $('outBtn').onclick=function(){auth.signOut().then(function(){location.reload();});};
+  $('pwBtn').onclick=function(){
+    var u=auth.currentUser,o=$('pwOld').value,n=$('pwNew').value;
+    if(!u)return;
+    if(n.length<6)return alert('Mật khẩu mới cần từ 6 ký tự');
+    if(n!==$('pwNew2').value)return alert('Hai lần nhập không khớp');
+    u.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(u.email,o))
+      .then(function(){return u.updatePassword(n);})
+      .then(function(){$('pwOld').value=$('pwNew').value=$('pwNew2').value='';alert('✅ Đã đổi mật khẩu');})
+      .catch(function(e){alert('❌ Không đổi được: '+e.code);});
+  };
+};
+document.head.appendChild(s);
+})();
+</script>
 </body>
 </html>
