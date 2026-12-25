@@ -487,7 +487,7 @@ wrap('renderBills',function(o){o();byMonth('bills').forEach(function(b,i){var td
 window.printBill=function(id){var b=find('bills',id);if(!b)return;var rm=find('rooms',b.roomId)||{},cl=find('clusters',rm.clusterId)||{},tn=find('tenants',b.tenantId)||{},cf=b.configSnapshot||gcfg(rm.clusterId);
 var tr=function(a,q,p,t){return'<tr><td>'+a+'</td><td>'+q+'</td><td>'+p+'</td><td>'+fmt(t)+'</td></tr>';};var rows;
 if(b.type==='rent'){rows=tr('Tiền phòng',1,fmt(b.roomFee),b.roomFee)+tr('Điện<br><small>'+b.electricOld+' → '+b.electricNew+(b.eCode?'<br>Mã KH: '+att(b.eCode):'')+'</small>',b.electricUsed,fmt(cf.electric),b.electricFee)+tr('Nước<br><small>'+b.waterOld+' → '+b.waterNew+(b.wCode?'<br>Mã KH: '+att(b.wCode):'')+'</small>',b.waterUsed,fmt(cf.water),b.waterFee);var s=svc(b);label().forEach(function(l,i){if(s[i])rows+=tr(att(l),1,fmt(s[i]),s[i]);});(b.extras||[]).forEach(function(x){rows+=tr(att(x.name),x.qty,fmt(x.price),x.qty*x.price);});}else rows=tr('Trả cọc','-','-',b.total);
-var html='<!DOCTYPE html><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HD '+b.month+'</title><style>body{font-family:Arial;padding:20px;max-width:700px;margin:auto}h1{color:#1565c0;text-align:center}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ddd;padding:8px}@media print{button{display:none}}</style><h1>HÓA ĐƠN</h1><p>Tháng <b>'+b.month+'</b> · '+(cl.name||'')+'<br>Khách: '+(tn.name||'-')+' '+(tn.phone||'')+'<br>Phòng: '+(rm.name||'-')+'</p><table><tr><th>Nội dung</th><th>SL</th><th>Đơn giá</th><th>Thành tiền</th></tr>'+rows+'<tr><th colspan="3">TỔNG CỘNG</th><th>'+fmt(b.total)+'</th></tr></table>'+(b.note?'<p><b>Ghi chú:</b> '+att(b.note)+'</p>':'')+'<p><button onclick="window.print()">🖨️ In</button></p>';
+var html='<!DOCTYPE html><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HD '+b.month+'</title><style>body{font-family:Arial;padding:20px;max-width:700px;margin:auto}h1{color:#1565c0;text-align:center}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ddd;padding:8px}@media print{button{display:none}}</style><h1>HÓA ĐƠN</h1><p>Tháng <b>'+b.month+'</b> · '+(cl.name||'')+'<br>Khách: '+(tn.name||'-')+' '+(tn.phone||'')+'<br>Phòng: '+(rm.name||'-')+(b.netCode?'<br>Mã KH wifi: '+att(b.netCode):'')+'</p><table><tr><th>Nội dung</th><th>SL</th><th>Đơn giá</th><th>Thành tiền</th></tr>'+rows+'<tr><th colspan="3">TỔNG CỘNG</th><th>'+fmt(b.total)+'</th></tr></table>'+(b.note?'<p><b>Ghi chú:</b> '+att(b.note)+'</p>':'')+'<p><button onclick="window.print()">🖨️ In</button></p>';
 var w=window.open('','_blank');if(w){w.document.write(html);w.document.close();}else alert('Hãy cho phép mở cửa sổ mới để in');};
 
 /* Cài đặt */
@@ -496,6 +496,54 @@ wrap('saveConfig',function(o){data.config.otherName=clean($('cfgOtherName').valu
 
 try{data=sanitize(JSON.parse(localStorage.getItem('nhaTroData'))||{});}catch(e){}
 loadConfig();renderAll();
+})();
+</script>
+<script>
+/* Tổng quan, mã wifi, sửa thành tiền (chạy sau bosung.js) */
+(function(){
+var esc=function(s){return String(s==null?'':s).replace(/[<>&"]/g,function(c){return'&#'+c.charCodeAt(0)+';';});};
+var get=function(k,id){return data[k].find(function(x){return x.id===id;});};
+function wrap(n,f){var o=window[n];window[n]=function(){return f.apply(this,[o].concat([].slice.call(arguments)));};}
+var CODES=[['eCode','Mã điện'],['wCode','Mã nước'],['netCode','Mã wifi']];
+var codes=function(o){return CODES.filter(function(c){return o&&o[c[0]];}).map(function(c){return'<br><small>'+c[1]+': '+esc(o[c[0]])+'</small>';}).join('');};
+wrap('sanitize',function(o,raw){var s=o(raw);['rooms','bills'].forEach(function(k){s[k].forEach(function(x,i){var r=raw[k][i];CODES.forEach(function(c){if(r&&r[c[0]])x[c[0]]=r[c[0]];});});});return s;});
+
+/* Mã khách hàng cho mọi phòng */
+$('rCodes').insertAdjacentHTML('beforeend','<input id="rNet" placeholder="Mã khách hàng wifi">');
+var show=function(){$('rCodes').style.display='';};show();$('rCluster').addEventListener('change',show);
+wrap('editRoom',function(o,id){o(id);var r=get('rooms',id)||{};$('rECode').value=r.eCode||'';$('rWCode').value=r.wCode||'';$('rNet').value=r.netCode||'';show();});
+wrap('cancelRoom',function(o){o();$('rNet').value='';show();});
+wrap('saveRoom',function(o){var id=+$('rEdit').value,v=[$('rECode').value,$('rWCode').value,$('rNet').value],ok=+$('rCluster').value&&$('rName').value.trim()&&+$('rPrice').value;o();if(!ok)return;var r=id?get('rooms',id):data.rooms[data.rooms.length-1];CODES.forEach(function(c,i){r[c[0]]=v[i].trim();});save();renderAll();});
+wrap('renderRooms',function(o){o();$('rTable').querySelectorAll('tr[data-id]').forEach(function(tr){tr.cells[2].insertAdjacentHTML('beforeend',codes(get('rooms',+tr.dataset.id)));});});
+
+/* Hóa đơn: đủ mã khách hàng, sửa thành tiền */
+wrap('generateBill',function(o){var before=data.bills.slice(),p=window.printBill,pending;window.printBill=function(id){pending=id;};try{o();}finally{window.printBill=p;}var b=data.bills.find(function(x){return before.indexOf(x)<0;});if(!b)return;var r=get('rooms',b.roomId);CODES.forEach(function(c){b[c[0]]=r[c[0]]||'';});save();renderAll();if(pending)p(pending);});
+var f=function(id,l,v,t){return'<label>'+l+'<input id="'+id+'" type="'+(t||'number')+'" value="'+esc(v)+'"></label>';};
+wrap('editBill',function(o,id){o(id);var b=get('bills',id);if(!b||b.type!=='rent')return;var r=get('rooms',b.roomId)||{},h=f('ebEFee','Tiền điện (thành tiền)',b.electricFee)+f('ebWFee','Tiền nước (thành tiền)',b.waterFee);
+CODES.forEach(function(c){var i={eCode:'ebECode',wCode:'ebWCode',netCode:'ebNet'}[c[0]];if(!$(i))h+=f(i,c[1],b[c[0]]||r[c[0]]||'','text');});
+$('modalBody').insertAdjacentHTML('afterbegin','<div class="row">'+h+'</div>');
+['E','W'].forEach(function(k){['Old','New','Used','Price'].forEach(function(s){$('eb'+k+s).addEventListener('input',function(){$('eb'+k+'Fee').value=$('eb'+k+'Used').value*$('eb'+k+'Price').value;});});});});
+wrap('applyEditBill',function(o,id){var b=get('bills',id),v=$('ebEFee')&&{e:+$('ebEFee').value||0,w:+$('ebWFee').value||0,c:[$('ebECode').value,$('ebWCode').value,$('ebNet').value]};o(id);if(!b||!v||b.type!=='rent')return;b.total+=v.e-b.electricFee+v.w-b.waterFee;b.electricFee=v.e;b.waterFee=v.w;CODES.forEach(function(c,i){b[c[0]]=v.c[i].trim();});save();renderAll();});
+
+/* Tổng quan */
+$('nav').insertAdjacentHTML('afterbegin','<button class="tb" data-t="overview">📋 Tổng quan</button>');
+document.querySelector('main').insertAdjacentHTML('afterbegin','<section id="overview" class="tab"><div class="card"><input id="ovMonth" type="month"><div class="stats" id="ovStats" style="margin-top:8px"></div></div><div id="ovList"></div></section>');
+var today=function(){var d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);};
+var table=function(h,rows){return'<div style="overflow-x:auto"><table><tr><th>'+h.join('</th><th>')+'</th></tr>'+rows.map(function(r){return'<tr><td>'+r.join('</td><td>')+'</td></tr>';}).join('')+'</table></div>';};
+window.renderOverview=function(){var mo=$('ovMonth').value||today().slice(0,7);$('ovMonth').value=mo;var n=[0,0,0],html='';
+[['day_tro','Dãy trọ'],['nha_thue','Nhà cho thuê'],['chung_cu','Chung cư']].forEach(function(ty){data.clusters.filter(function(c){return c.type===ty[0];}).forEach(function(cl){
+html+='<div class="card"><h2>'+ty[1]+': '+esc(cl.name)+'</h2>'+table(['Phòng','Khách','Đến hạn','Số tiền','Trạng thái'],data.rooms.filter(function(r){return r.clusterId===cl.id;}).map(function(r){
+var b=data.bills.find(function(x){return x.roomId===r.id&&x.month===mo&&x.type==='rent';}),t=(b&&get('tenants',b.tenantId))||data.tenants.find(function(x){return x.roomId===r.id&&x.status==='active';}),due='',st=t?'Chưa lập hóa đơn':'Trống',cls='b-l';
+if(t){var p=mo.split('-'),day=Math.min(t.paymentDay||1,new Date(p[0],p[1],0).getDate());due=mo+'-'+('0'+day).slice(-2);}
+if(b){var i=b.paid?0:due>today()?2:1;n[i]+=b.total;st=['Đã thanh toán','Chưa thanh toán','Chưa tới ngày'][i];cls=['b-p','b-u','b-soon'][i];}
+return[esc(r.name)+codes(r),t?esc(t.name):'-',due?due.split('-').reverse().join('/'):'-',b?fmt(b.total):'-','<span class="badge '+cls+'">'+st+'</span>'];}))+'</div>';});});
+var ex=data.expenses.filter(function(e){return(e.date||'').indexOf(mo)===0;}),chi=ex.reduce(function(s,e){return s+e.amount;},0);
+$('ovStats').innerHTML=[['g','Đã thanh toán',n[0]],['r','Chưa thanh toán',n[1]],['o','Chưa tới ngày',n[2]],['b','Tổng chi',chi]].map(function(x){return'<div class="sb '+x[0]+'"><h3>'+x[1]+'</h3><div class="v">'+fmt(x[2])+'</div></div>';}).join('');
+$('ovList').innerHTML=html+'<div class="card"><h2>Danh sách chi</h2>'+table(['Ngày','Cụm','Nội dung','Số tiền'],ex.map(function(e){var c=get('clusters',e.clusterId);return[fd(e.date),esc(c?c.name:'Chung'),esc(e.desc),fmt(e.amount)];}))+'</div>';};
+$('ovMonth').onchange=renderOverview;
+wrap('renderAll',function(o){o();renderOverview();});
+try{data=sanitize(JSON.parse(localStorage.getItem('nhaTroData'))||{});}catch(e){}
+renderAll();document.querySelector('[data-t=overview]').click();
 })();
 </script>
 <script>
