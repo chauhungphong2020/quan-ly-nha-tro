@@ -499,52 +499,30 @@ loadConfig();renderAll();
 })();
 </script>
 <script>
-/* Đăng nhập + đổi mật khẩu bằng Firebase Authentication.
-   Gắn sau bosung.js, trước thẻ đóng body. */
+/* Đăng nhập trên máy: mặc định admin / 123456, đổi mật khẩu trong tab ⚙️. */
 (function(){
+var KEY='nhaTroLogin',SS='nhaTroIn';
+function hash(s){var h=5381;for(var i=0;i<s.length;i++)h=(h*33+s.charCodeAt(i))>>>0;return String(h);}
+function saved(){return localStorage.getItem(KEY)||hash('123456');}
 var box=document.createElement('div');
 box.style.cssText='position:fixed;inset:0;z-index:2000;background:#f0f2f5;display:flex;align-items:center;justify-content:center;padding:16px';
-box.innerHTML='<form class="card" style="width:100%;max-width:340px"><h2>Đăng nhập</h2><div class="row"><input id="lgMail" type="email" placeholder="Email" autocomplete="username" required></div><div class="row"><input id="lgPass" type="password" placeholder="Mật khẩu" autocomplete="current-password" required></div><button class="btn" id="lgBtn" disabled>Đăng nhập</button><p id="lgMsg" class="hint" style="margin-top:8px">Đang tải...</p></form>';
+box.innerHTML='<form class="card" style="width:100%;max-width:340px"><h2>Đăng nhập</h2><div class="row"><input id="lgUser" placeholder="Tài khoản" autocomplete="username" autocapitalize="none"></div><div class="row"><input id="lgPass" type="password" placeholder="Mật khẩu" autocomplete="current-password"></div><button class="btn" id="lgBtn">Đăng nhập</button><p id="lgMsg" class="hint" style="margin-top:8px"></p></form>';
 document.body.appendChild(box);
-var msg=function(t){$('lgMsg').textContent=t;};
-function listen(){
-  fbRef.off();
-  fbRef.on('value',function(snap){
-    if(!snap.exists()){fbRef.set(data);return;}
-    suppress=true;data=sanitize(snap.val());
-    localStorage.setItem('nhaTroData',JSON.stringify(data));renderAll();loadConfig();suppress=false;
-    setDot('🟢 Đã đồng bộ','rgba(76,175,80,.4)');
-  },function(e){setDot('🔴 '+e.code,'rgba(229,57,53,.5)');});
-}
-var s=document.createElement('script');
-s.src='https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js';
-s.onerror=function(){msg('Không tải được. Kiểm tra mạng rồi mở lại trang.');};
-s.onload=function(){
-  var auth=firebase.auth();
-  if(fbRef)fbRef.off();
-  auth.onAuthStateChanged(function(u){
-    box.style.display=u?'none':'flex';$('lgBtn').disabled=false;
-    if(u){$('lgPass').value='';msg('');if(fbRef)listen();}else{if(fbRef)fbRef.off();msg('');}
-  });
-  box.querySelector('form').onsubmit=function(ev){
-    ev.preventDefault();msg('Đang đăng nhập...');
-    auth.signInWithEmailAndPassword($('lgMail').value.trim(),$('lgPass').value)
-      .catch(function(){msg('Không đăng nhập được. Kiểm tra email, mật khẩu và mạng.');});
-  };
-  $('settings').insertAdjacentHTML('afterbegin','<div class="card"><h2>🔑 Tài khoản</h2><div class="row"><input id="pwOld" type="password" placeholder="Mật khẩu hiện tại"><input id="pwNew" type="password" placeholder="Mật khẩu mới (từ 6 ký tự)"><input id="pwNew2" type="password" placeholder="Nhập lại mật khẩu mới"></div><button class="btn btn-s" id="pwBtn">Đổi mật khẩu</button> <button class="btn btn-g" id="outBtn">Đăng xuất</button></div>');
-  $('outBtn').onclick=function(){auth.signOut().then(function(){location.reload();});};
-  $('pwBtn').onclick=function(){
-    var u=auth.currentUser,o=$('pwOld').value,n=$('pwNew').value;
-    if(!u)return;
-    if(n.length<6)return alert('Mật khẩu mới cần từ 6 ký tự');
-    if(n!==$('pwNew2').value)return alert('Hai lần nhập không khớp');
-    u.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(u.email,o))
-      .then(function(){return u.updatePassword(n);})
-      .then(function(){$('pwOld').value=$('pwNew').value=$('pwNew2').value='';alert('✅ Đã đổi mật khẩu');})
-      .catch(function(e){alert('❌ Không đổi được: '+e.code);});
-  };
+if(sessionStorage.getItem(SS))box.style.display='none';
+box.querySelector('form').onsubmit=function(e){
+  e.preventDefault();
+  if($('lgUser').value.trim().toLowerCase()==='admin'&&hash($('lgPass').value)===saved()){sessionStorage.setItem(SS,'1');box.style.display='none';$('lgPass').value='';$('lgMsg').textContent='';}
+  else $('lgMsg').textContent='Sai tài khoản hoặc mật khẩu.';
 };
-document.head.appendChild(s);
+$('settings').insertAdjacentHTML('afterbegin','<div class="card"><h2>🔑 Tài khoản admin</h2><div class="row"><input id="pwOld" type="password" placeholder="Mật khẩu hiện tại"><input id="pwNew" type="password" placeholder="Mật khẩu mới"><input id="pwNew2" type="password" placeholder="Nhập lại mật khẩu mới"></div><button class="btn btn-s" id="pwBtn">Đổi mật khẩu</button> <button class="btn btn-g" id="outBtn">Đăng xuất</button></div>');
+$('pwBtn').onclick=function(){
+  var n=$('pwNew').value;
+  if(hash($('pwOld').value)!==saved())return alert('Mật khẩu hiện tại không đúng');
+  if(n.length<6)return alert('Mật khẩu mới cần từ 6 ký tự');
+  if(n!==$('pwNew2').value)return alert('Hai lần nhập không khớp');
+  localStorage.setItem(KEY,hash(n));$('pwOld').value=$('pwNew').value=$('pwNew2').value='';alert('✅ Đã đổi mật khẩu');
+};
+$('outBtn').onclick=function(){sessionStorage.removeItem(SS);location.reload();};
 })();
 </script>
 </body>
